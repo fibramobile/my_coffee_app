@@ -29,6 +29,17 @@ class _SalesClientsPageState extends State<SalesClientsPage>
 
   late final FratheliApiService _api;
 
+  double _productsTotal(Order o) {
+    return o.items.fold<double>(0.0, (sum, it) => sum + (it.unitPrice * it.qty));
+  }
+
+  double _totalSemFrete(Order o) {
+    final ship = (o.shipping.isNaN ? 0.0 : o.shipping);
+    // Se o.total já for só produtos, isso continua correto (não “quebra”)
+    final v = o.total - ship;
+    return v < 0 ? 0.0 : v;
+  }
+
 
   bool _loadingOrders = false;
   bool _loadingClients = false;
@@ -821,6 +832,7 @@ class _SalesClientsPageState extends State<SalesClientsPage>
     );
   }
   */
+  /*
   Widget _buildDashboardTab() {
     if ((_loadingOrders || _loadingClients) &&
         _orders.isEmpty &&
@@ -931,11 +943,6 @@ class _SalesClientsPageState extends State<SalesClientsPage>
     // -------------------------------
     // TICKET MÉDIO
     // -------------------------------
- /*
-    final ticketMedio = paidThisMonth.isEmpty
-        ? 0.0
-        : totalSoldThisMonth / paidThisMonth.length;
-*/
     final ticketMedio = paidInRange.isEmpty
         ? 0.0
         : totalSoldInRange / paidInRange.length;
@@ -1312,6 +1319,412 @@ class _SalesClientsPageState extends State<SalesClientsPage>
             ),
           ),
 
+        ],
+      ),
+    );
+  }
+  */
+  Widget _buildDashboardTab() {
+    if ((_loadingOrders || _loadingClients) && _orders.isEmpty && _clients.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_errorOrders != null && _orders.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'Erro ao carregar dados de pedidos:\n$_errorOrders',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
+    final now = DateTime.now();
+
+    // ==========================================================
+    // ✅ Helpers locais (frete fora do faturamento)
+    // ==========================================================
+    double productsTotal(Order o) {
+      return o.items.fold<double>(
+        0.0,
+            (sum, item) => sum + (item.unitPrice * item.qty),
+      );
+    }
+
+    double safeShipping(Order o) {
+      final v = o.shipping;
+      if (v.isNaN || v.isInfinite) return 0.0;
+      return v;
+    }
+
+    // "Total sem frete": se o.total vier (produtos+frete), remove o frete;
+    // se o.total vier só produtos, não tem problema (fica próximo do correto).
+    // (Ainda assim, no dashboard vamos preferir productsTotal para ser 100% seguro)
+    double totalSemFrete(Order o) {
+      final v = o.total - safeShipping(o);
+      return v < 0 ? 0.0 : v;
+    }
+
+    // ==========================================================
+    // PEDIDOS PAGOS NO PERÍODO SELECIONADO
+    // ==========================================================
+    final range = _resolveDashRange();
+
+    final paidInRange = _orders.where((o) {
+      if (o.createdAt == null) return false;
+      final s = o.paymentStatus.toUpperCase();
+      final dt = o.createdAt!;
+      return s == 'PAGO' && !dt.isBefore(range.start) && dt.isBefore(range.end);
+    }).toList();
+
+    // ✅ FATURAMENTO (PAGO) = SOMENTE PRODUTOS (SEM FRETE)
+    final totalSoldInRange = paidInRange.fold<double>(
+      0.0,
+          (sum, o) => sum + productsTotal(o),
+    );
+
+    final lucroLiquidoPeriodo = _calcularLucroLiquidoMes(paidInRange);
+
+    // ==========================================================
+    // PRODUTOS x FRETE (PAGOS)
+    // ==========================================================
+    double totalProdutosPeriodo = 0.0;
+    double totalFretePeriodo = 0.0;
+
+    for (final o in paidInRange) {
+      totalProdutosPeriodo += productsTotal(o);
+      totalFretePeriodo += safeShipping(o);
+    }
+
+    // ==========================================================
+    // PENDENTES
+    // ==========================================================
+    final pendingOrders = _orders.where((o) {
+      final s = o.paymentStatus.toUpperCase();
+      return s != 'PAGO' && s != 'CANCELADO';
+    }).toList();
+
+    // ✅ PENDENTE = SOMENTE PRODUTOS (SEM FRETE)
+    final totalPending = pendingOrders.fold<double>(
+      0.0,
+          (sum, o) => sum + productsTotal(o),
+    );
+
+    // ==========================================================
+    // TICKET MÉDIO (SEM FRETE)
+    // ==========================================================
+    final ticketMedio = paidInRange.isEmpty ? 0.0 : totalSoldInRange / paidInRange.length;
+
+    return RefreshIndicator(
+      onRefresh: _loadAll,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            elevation: 2,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Resumo do mês',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Referência: ${now.month.toString().padLeft(2, '0')}/${now.year}',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: Colors.grey[700]),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // =========================
+                  // ✅ DASHBOARD (UI NOVA)
+                  // =========================
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Header do período
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Resumo · ${_dashRangeLabel()}',
+                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF2D2213),
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.date_range,
+                            size: 18,
+                            color: Colors.grey.shade700,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Chips de período
+                      _buildDashRangeChips(),
+                      const SizedBox(height: 16),
+
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final w = constraints.maxWidth;
+
+                          // 2 colunas no mobile, 3 no tablet, 4 no desktop
+                          final crossAxisCount = w < 600 ? 2 : (w < 980 ? 3 : 4);
+
+                          // ✅ margem (sem frete) -> lucro / receitaProdutos
+                          final double receitaProdutosPeriodo = totalProdutosPeriodo;
+                          final double margemLiquidaPeriodoPct =
+                          receitaProdutosPeriodo <= 0
+                              ? 0
+                              : (lucroLiquidoPeriodo / receitaProdutosPeriodo) * 100;
+
+                          Color margemColor(double pct) {
+                            if (pct < 8) return Colors.red.shade700;
+                            if (pct < 15) return Colors.orange.shade800;
+                            return Colors.green.shade700;
+                          }
+
+                          String margemBadge(double pct) {
+                            if (pct < 8) return 'Baixa';
+                            if (pct < 15) return 'Boa';
+                            return 'Excelente';
+                          }
+/*
+                          return GridView.count(
+                            crossAxisCount: crossAxisCount,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            childAspectRatio: w < 600 ? 1.25 : 1.55,
+                            children: [
+                              _DashboardNumber(
+                                label: 'Vendido (PAGO)',
+                                value: _formatCurrency(totalSoldInRange), // ✅ sem frete
+                                icon: Icons.attach_money,
+                                valueColor: Colors.green.shade800,
+                                badgeText: paidInRange.isEmpty
+                                    ? 'Sem vendas'
+                                    : '${paidInRange.length} pedidos',
+                                badgeColor: Colors.green.shade700,
+                              ),
+                              _DashboardNumber(
+                                label: 'Pendente',
+                                value: _formatCurrency(totalPending), // ✅ sem frete
+                                icon: Icons.hourglass_top,
+                                valueColor: _warningColor(totalPending, altoAPartir: 300),
+                                badgeText: pendingOrders.isEmpty
+                                    ? 'OK'
+                                    : '${pendingOrders.length} pendentes',
+                                badgeColor: _warningColor(totalPending, altoAPartir: 300),
+                              ),
+                              _DashboardNumber(
+                                label: 'Ticket médio',
+                                value: _formatCurrency(ticketMedio), // ✅ sem frete
+                                icon: Icons.analytics_outlined,
+                                valueColor: const Color(0xFF2D2213),
+                              ),
+                              _DashboardNumber(
+                                label: 'Lucro líquido',
+                                value: _formatCurrency(lucroLiquidoPeriodo),
+                                icon: Icons.trending_up,
+                                valueColor: _profitColor(lucroLiquidoPeriodo, baixoAte: 30),
+                                badgeText: lucroLiquidoPeriodo < 0
+                                    ? 'Prejuízo'
+                                    : (lucroLiquidoPeriodo <= 30 ? 'Atenção' : 'Saudável'),
+                                badgeColor: _profitColor(lucroLiquidoPeriodo, baixoAte: 30),
+                              ),
+                              _DashboardNumber(
+                                label: 'Margem líquida',
+                                value:
+                                '${margemLiquidaPeriodoPct.toStringAsFixed(1).replaceAll('.', ',')}%',
+                                icon: Icons.percent,
+                                valueColor: margemColor(margemLiquidaPeriodoPct),
+                                badgeText: margemBadge(margemLiquidaPeriodoPct),
+                                badgeColor: margemColor(margemLiquidaPeriodoPct),
+                              ),
+                            ],
+                          );
+*/
+                          return GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: w < 420 ? w : 260, // ✅ no mobile vira 1 coluna (card largo)
+                              mainAxisSpacing: 12,
+                              crossAxisSpacing: 12,
+                              childAspectRatio: w < 420 ? 3.0 : (w < 600 ? 1.35 : 1.55),
+                            ),
+                            itemCount: 5,
+                            itemBuilder: (context, i) {
+                              final cards = <Widget>[
+                                _DashboardNumber(
+                                  label: 'Vendido (PAGO)',
+                                  value: _formatCurrency(totalSoldInRange),
+                                  icon: Icons.attach_money,
+                                  valueColor: Colors.green.shade800,
+                                  badgeText: paidInRange.isEmpty ? 'Sem vendas' : '${paidInRange.length} pedidos',
+                                  badgeColor: Colors.green.shade700,
+                                ),
+                                _DashboardNumber(
+                                  label: 'Pendente',
+                                  value: _formatCurrency(totalPending),
+                                  icon: Icons.hourglass_top,
+                                  valueColor: _warningColor(totalPending, altoAPartir: 300),
+                                  badgeText: pendingOrders.isEmpty ? 'OK' : '${pendingOrders.length} pendentes',
+                                  badgeColor: _warningColor(totalPending, altoAPartir: 300),
+                                ),
+                                _DashboardNumber(
+                                  label: 'Ticket médio',
+                                  value: _formatCurrency(ticketMedio),
+                                  icon: Icons.analytics_outlined,
+                                  valueColor: const Color(0xFF2D2213),
+                                ),
+                                _DashboardNumber(
+                                  label: 'Lucro líquido',
+                                  value: _formatCurrency(lucroLiquidoPeriodo),
+                                  icon: Icons.trending_up,
+                                  valueColor: _profitColor(lucroLiquidoPeriodo, baixoAte: 30),
+                                  badgeText: lucroLiquidoPeriodo < 0
+                                      ? 'Prejuízo'
+                                      : (lucroLiquidoPeriodo <= 30 ? 'Atenção' : 'Saudável'),
+                                  badgeColor: _profitColor(lucroLiquidoPeriodo, baixoAte: 30),
+                                ),
+                                _DashboardNumber(
+                                  label: 'Margem líquida',
+                                  value: '${margemLiquidaPeriodoPct.toStringAsFixed(1).replaceAll('.', ',')}%',
+                                  icon: Icons.percent,
+                                  valueColor: margemColor(margemLiquidaPeriodoPct),
+                                  badgeText: margemBadge(margemLiquidaPeriodoPct),
+                                  badgeColor: margemColor(margemLiquidaPeriodoPct),
+                                ),
+                              ];
+
+                              return cards[i];
+                            },
+                          );
+
+                        },
+                      ),
+
+                      const SizedBox(height: 14),
+
+                      // ✅ Card: Produtos x Frete
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.70),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Colors.black.withOpacity(0.06)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                          Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.pie_chart_outline, size: 18, color: Color(0xFF2D2213)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Composição do faturamento (PAGO)',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                softWrap: true,
+                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF2D2213),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+
+                          const SizedBox(height: 10),
+                            /*
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _DashboardNumber(
+                                    label: 'Produtos',
+                                    value: _formatCurrency(totalProdutosPeriodo),
+                                    icon: Icons.inventory_2_outlined,
+                                    valueColor: const Color(0xFF2D2213),
+                                    badgeText: 'Sem frete',
+                                    badgeColor: Colors.grey.shade700,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: _DashboardNumber(
+                                    label: 'Frete (cliente)',
+                                    value: _formatCurrency(totalFretePeriodo),
+                                    icon: Icons.local_shipping_outlined,
+                                    valueColor: Colors.blueGrey.shade700,
+                                    badgeText: 'Separado',
+                                    badgeColor: Colors.blueGrey.shade700,
+                                  ),
+                                ),
+                              ],
+                            ),
+      */
+
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              SizedBox(
+                width: w < 600 ? double.infinity : (w - 12) / 2,
+                child: _DashboardNumber(
+                  label: 'Produtos',
+                  value: _formatCurrency(totalProdutosPeriodo),
+                  icon: Icons.inventory_2_outlined,
+                  valueColor: const Color(0xFF2D2213),
+                  badgeText: 'Sem frete',
+                  badgeColor: Colors.grey.shade700,
+                ),
+              ),
+              SizedBox(
+                width: w < 600 ? double.infinity : (w - 12) / 2,
+                child: _DashboardNumber(
+                  label: 'Frete (cliente)',
+                  value: _formatCurrency(totalFretePeriodo),
+                  icon: Icons.local_shipping_outlined,
+                  valueColor: Colors.blueGrey.shade700,
+                  badgeText: 'Separado',
+                  badgeColor: Colors.blueGrey.shade700,
+                ),
+              ),
+            ],
+          );
+        },
+      )
+
+      ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -3032,11 +3445,15 @@ class _DashboardNumber extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: Colors.grey[700],
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+
               ),
               if (badgeText != null && badgeText!.isNotEmpty) ...[
                 Container(
@@ -3059,12 +3476,16 @@ class _DashboardNumber extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Text(
-            value,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w900,
-              color: c,
-              letterSpacing: -0.2,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w900,
+                color: c,
+                letterSpacing: -0.2,
+              ),
             ),
           ),
         ],
