@@ -55,13 +55,64 @@ class _SalesClientsPageState extends State<SalesClientsPage>
 
   // 'ALL' = sem filtro, mostra todos
   String _shippingFilter = 'ALL';
+  String _paymentFilter = 'ALL'; // ✅ NOVO
 
   List<Order> get _filteredOrders {
-    if (_shippingFilter == 'ALL') return _orders;
     return _orders.where((o) {
-      return o.shippingStatus.toUpperCase() == _shippingFilter;
+      final shipOk = _shippingFilter == 'ALL'
+          ? true
+          : o.shippingStatus.toUpperCase() == _shippingFilter;
+
+      final payOk = _paymentFilter == 'ALL'
+          ? true
+          : o.paymentStatus.toUpperCase() == _paymentFilter;
+
+      return shipOk && payOk; // ✅ aplica os dois filtros
     }).toList();
   }
+///-----------------
+  ///
+  /// ----------------------
+  Widget _buildPaymentFilterChips() {
+    final options = <String, String>{
+      'ALL': 'Todos',
+      'AGUARDANDO_PAGAMENTO': 'Aguardando pagto',
+      'PAGO': 'Pago',
+      'CANCELADO': 'Cancelado',
+    };
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: options.entries.map((e) {
+          final isSelected = _paymentFilter == e.key;
+          final color = e.key == 'ALL' ? Colors.grey.shade700 : _statusColor(e.key);
+
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: Text(
+                e.value,
+                style: TextStyle(
+                  color: isSelected ? Colors.white : color,
+                  fontSize: 12,
+                ),
+              ),
+              selected: isSelected,
+              selectedColor: color,
+              backgroundColor: color.withOpacity(0.08),
+              side: BorderSide(color: color.withOpacity(0.5)),
+              onSelected: (_) {
+                setState(() => _paymentFilter = e.key);
+              },
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   ///---------------------
   ///   UP DashBoard
   /// -------------------
@@ -2890,6 +2941,8 @@ class _SalesClientsPageState extends State<SalesClientsPage>
       ),
     );
   }
+
+
 
   // ---------------------------------------------------------------------------
   // CLIENTES

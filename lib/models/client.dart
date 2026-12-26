@@ -17,12 +17,12 @@ class Address {
 
   factory Address.fromJson(Map<String, dynamic> json) {
     return Address(
-      street: json['street'] ?? '',
-      number: json['number'] ?? '',
-      neighborhood: json['neighborhood'] ?? '',
-      city: json['city'] ?? '',
-      state: json['state'] ?? '',
-      cep: json['cep'] ?? '',
+      street: (json['street'] ?? '').toString(),
+      number: (json['number'] ?? '').toString(),
+      neighborhood: (json['neighborhood'] ?? '').toString(),
+      city: (json['city'] ?? '').toString(),
+      state: (json['state'] ?? '').toString(),
+      cep: (json['cep'] ?? '').toString(),
     );
   }
 }
@@ -48,15 +48,17 @@ class Client {
 
   factory Client.fromJson(Map<String, dynamic> json) {
     return Client(
-      id: json['id'] ?? '',
-      name: json['name'] ?? '',
-      cpf: json['cpf'] ?? '',
-      phone: json['phone'] ?? '',
-      email: json['email'] ?? '',
-      address: Address.fromJson(json['address'] ?? const {}),
-      createdAt: json['createdAt'] != null
-          ? DateTime.tryParse(json['createdAt'])
-          : null,
+      id: (json['id'] ?? json['clientId'] ?? json['client_code'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      cpf: (json['cpf'] ?? '').toString(),
+      phone: (json['phone'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+      address: Address.fromJson(
+        Map<String, dynamic>.from((json['address'] ?? const {}) as Map),
+      ),
+      createdAt: DateTime.tryParse(
+        (json['createdAt'] ?? json['created_at'] ?? '').toString(),
+      ),
     );
   }
 }

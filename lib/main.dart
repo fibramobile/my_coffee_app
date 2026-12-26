@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:my_coffee_app/views/auth_gate.dart';
 
 import 'controllers/pricing_controller.dart';
 import 'views/home_page.dart';
@@ -47,7 +48,7 @@ class _CafePrecoAppState extends State<CafePrecoApp> {
 
         // Paleta Frathéli
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFD4AF37), // dourado premium
+          seedColor: const Color(0xFFD4AF37),
           brightness: Brightness.light,
         ),
 
@@ -89,7 +90,7 @@ class _CafePrecoAppState extends State<CafePrecoApp> {
         ),
 
         // Cards (custos, lista, dashboard)
-        cardTheme: CardTheme(
+        cardTheme: CardThemeData(
           color: Colors.white,
           elevation: 2,
           shadowColor: Colors.black12,
@@ -102,12 +103,15 @@ class _CafePrecoAppState extends State<CafePrecoApp> {
         // Botões principais
         elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFD4AF37), // dourado
+            backgroundColor: const Color(0xFFD4AF37),
             foregroundColor: Colors.black,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(50),
             ),
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 24),
+            padding: const EdgeInsets.symmetric(
+              vertical: 14,
+              horizontal: 24,
+            ),
             elevation: 2,
           ),
         ),
@@ -127,7 +131,7 @@ class _CafePrecoAppState extends State<CafePrecoApp> {
       ),
 
       // 👉 Tela principal agora é o dashboard, recebendo o mesmo controller
-      home: HomePage(controller: _pricingController),
+      home: const AuthGate(),//HomePage(controller: _pricingController),
     );
   }
 }

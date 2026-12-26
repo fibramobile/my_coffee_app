@@ -1,90 +1,13 @@
 import 'client.dart';
-/*
-class OrderItem {
-  final String sku;
-  final String name;
-  final int qty;
-  final double unitPrice;
-
-  // ✅ NOVOS (congelados no momento da venda)
-  final double? unitCostAtSale; // custo unitário (ex: custo do pacote 250g)
-  final int? gramsAtSale;       // 250 / 500 / 1000 (opcional)
-
-  OrderItem({
-    required this.sku,
-    required this.name,
-    required this.qty,
-    required this.unitPrice,
-    this.unitCostAtSale,
-    this.gramsAtSale,
-  });
-
-  factory OrderItem.fromJson(Map<String, dynamic> json) {
-    int parseInt(dynamic v) {
-      if (v == null) return 0;
-      if (v is int) return v;
-      return int.tryParse(v.toString()) ?? 0;
-    }
-
-    double parseDouble(dynamic v) {
-      if (v == null) return 0.0;
-      if (v is num) return v.toDouble();
-      return double.tryParse(v.toString()) ?? 0.0;
-    }
-
-    double? parseDoubleNullable(dynamic v) {
-      if (v == null) return null;
-      if (v is num) return v.toDouble();
-      return double.tryParse(v.toString());
-    }
-
-    int? parseIntNullable(dynamic v) {
-      if (v == null) return null;
-      if (v is int) return v;
-      return int.tryParse(v.toString());
-    }
-
-    return OrderItem(
-      sku: (json['sku'] ?? '').toString(),
-      name: (json['name'] ?? '').toString(),
-      qty: parseInt(json['qty']),
-      unitPrice: parseDouble(json['unitPrice']),
-
-      // ✅ lê do backend (se já existir)
-      unitCostAtSale: parseDoubleNullable(json['unitCostAtSale']),
-      gramsAtSale: parseIntNullable(json['gramsAtSale']),
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'sku': sku,
-      'name': name,
-      'qty': qty,
-      'unitPrice': unitPrice,
-
-      // ✅ só salva se tiver (evita sujar pedidos antigos)
-      if (unitCostAtSale != null) 'unitCostAtSale': unitCostAtSale,
-      if (gramsAtSale != null) 'gramsAtSale': gramsAtSale,
-    };
-  }
-
-  double get total => qty * unitPrice;
-}
-*/
 
 class OrderItem {
   final String sku;
   final String name;
   final int qty;
   final double unitPrice;
-
-  // ✅ NOVO: moagem
-  final String? grind; // "Grão" | "Moído"
-
-  // ✅ NOVOS (congelados no momento da venda)
-  final double? unitCostAtSale; // custo unitário (ex: custo do pacote 250g)
-  final int? gramsAtSale;       // 250 / 500 / 1000 (opcional)
+  final String? grind;
+  final double? unitCostAtSale;
+  final int? gramsAtSale;
 
   OrderItem({
     required this.sku,
@@ -96,9 +19,6 @@ class OrderItem {
     this.gramsAtSale,
   });
 
-  // ----------------------------
-  // Helpers internos
-  // ----------------------------
   static String? _extractGrindFromName(String name) {
     final m = RegExp(
       r'\((GRÃO|GRAO|MOÍDO|MOIDO)\)',
@@ -116,9 +36,9 @@ class OrderItem {
   static String _stripGrindFromName(String name) {
     return name
         .replaceAll(
-      RegExp(r'\s*\((GRÃO|GRAO|MOÍDO|MOIDO)\)\s*', caseSensitive: false),
-      '',
-    )
+          RegExp(r'\s*\((GRÃO|GRAO|MOÍDO|MOIDO)\)\s*', caseSensitive: false),
+          '',
+        )
         .trim();
   }
 
@@ -152,25 +72,22 @@ class OrderItem {
     final grindFromName = _extractGrindFromName(rawName);
 
     final finalGrind =
-    (grindFromField != null && grindFromField.trim().isNotEmpty)
-        ? grindFromField.trim()
-        : grindFromName;
+        (grindFromField != null && grindFromField.trim().isNotEmpty)
+            ? grindFromField.trim()
+            : grindFromName;
 
-    // ✅ deixa o nome "limpo" e consistente
     final cleanName = _stripGrindFromName(rawName);
 
     return OrderItem(
       sku: (json['sku'] ?? '').toString(),
       name: cleanName,
       qty: parseInt(json['qty']),
-      unitPrice: parseDouble(json['unitPrice']),
-
-      // ✅ NOVO: moagem
+      unitPrice: parseDouble(json['unitPrice'] ?? json['unit_price']),
       grind: finalGrind,
-
-      // ✅ lê do backend (se já existir)
-      unitCostAtSale: parseDoubleNullable(json['unitCostAtSale']),
-      gramsAtSale: parseIntNullable(json['gramsAtSale']),
+      unitCostAtSale: parseDoubleNullable(
+        json['unitCostAtSale'] ?? json['unit_cost_at_sale'],
+      ),
+      gramsAtSale: parseIntNullable(json['gramsAtSale'] ?? json['grams_at_sale']),
     );
   }
 
@@ -180,11 +97,7 @@ class OrderItem {
       'name': name,
       'qty': qty,
       'unitPrice': unitPrice,
-
-      // ✅ NOVO
       if (grind != null && grind!.isNotEmpty) 'grind': grind,
-
-      // ✅ só salva se tiver (evita sujar pedidos antigos)
       if (unitCostAtSale != null) 'unitCostAtSale': unitCostAtSale,
       if (gramsAtSale != null) 'gramsAtSale': gramsAtSale,
     };
@@ -193,33 +106,21 @@ class OrderItem {
   double get total => qty * unitPrice;
 }
 
-
 class Order {
   final String id;
   final String clientId;
   final List<OrderItem> items;
-
   final double subtotal;
   final double shipping;
   final double total;
-
-  // Pagamento
   final String paymentProvider;
   final String? paymentId;
   final String paymentStatus;
-
-  // Envio
   final String shippingStatus;
-
-  // Transportadora / prazo (podem vir com 2 nomes diferentes no JSON)
-  final String? freightService;   // ex: "JeT - Standard"
-  final String? freightDeadline;  // ex: "4 dias úteis"
-
-  // Datas
+  final String? freightService;
+  final String? freightDeadline;
   final DateTime? createdAt;
   final DateTime? updatedAt;
-
-  // Cliente completo carregado depois
   Client? client;
 
   Order({
@@ -241,10 +142,17 @@ class Order {
   });
 
   factory Order.fromJson(Map<String, dynamic> json) {
-    final paymentStatus = (json['paymentStatus'] ?? '').toString();
+    double parseDouble(dynamic v) {
+      if (v == null) return 0.0;
+      if (v is num) return v.toDouble();
+      return double.tryParse(v.toString()) ?? 0.0;
+    }
 
-    // ShippingStatus com fallback pros pedidos antigos
-    String shippingStatus = (json['shippingStatus'] ?? '').toString();
+    final paymentStatus =
+        (json['paymentStatus'] ?? json['payment_status'] ?? '').toString();
+
+    String shippingStatus =
+        (json['shippingStatus'] ?? json['shipping_status'] ?? '').toString();
     if (shippingStatus.isEmpty) {
       shippingStatus = paymentStatus.toUpperCase() == 'PAGO'
           ? 'EM_SEPARACAO'
@@ -254,32 +162,35 @@ class Order {
     final itemsJson = (json['items'] as List?) ?? const [];
 
     return Order(
-      id: json['id'] ?? '',
-      clientId: json['clientId'] ?? '',
-      items: itemsJson.map((e) => OrderItem.fromJson(e)).toList(),
-      subtotal: (json['subtotal'] ?? 0).toDouble(),
-      shipping: (json['shipping'] ?? 0).toDouble(),
-      total: (json['total'] ?? 0).toDouble(),
-      paymentProvider: json['paymentProvider'] ?? '',
-      paymentId: json['paymentId'],
+      id: (json['id'] ?? json['order_code'] ?? '').toString(),
+      clientId: (json['clientId'] ?? json['client_code'] ?? '').toString(),
+      items: itemsJson
+          .map((e) => OrderItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      subtotal: parseDouble(json['subtotal']),
+      shipping: parseDouble(json['shipping']),
+      total: parseDouble(json['total']),
+      paymentProvider:
+          (json['paymentProvider'] ?? json['payment_provider'] ?? '').toString(),
+      paymentId: (json['paymentId'] ?? json['payment_id'])?.toString(),
       paymentStatus: paymentStatus,
       shippingStatus: shippingStatus,
-
-      // 🔥 Mapeia tanto freight* quanto shipping*
-      freightService:
-      json['freightService'] ?? json['shippingService'],
-      freightDeadline:
-      json['freightDeadline'] ?? json['shippingDeadline'],
-
-      createdAt: json['createdAt'] != null
-          ? DateTime.tryParse(json['createdAt'])
-          : null,
-      updatedAt: json['updatedAt'] != null
-          ? DateTime.tryParse(json['updatedAt'])
-          : null,
+      freightService: (json['freightService'] ??
+              json['shippingService'] ??
+              json['shipping_service'])
+          ?.toString(),
+      freightDeadline: (json['freightDeadline'] ??
+              json['shippingDeadline'] ??
+              json['shipping_deadline'])
+          ?.toString(),
+      createdAt: DateTime.tryParse(
+        (json['createdAt'] ?? json['created_at'] ?? '').toString(),
+      ),
+      updatedAt: DateTime.tryParse(
+        (json['updatedAt'] ?? json['updated_at'] ?? '').toString(),
+      ),
     );
   }
 
-  int get totalItems =>
-      items.fold<int>(0, (sum, item) => sum + item.qty);
+  int get totalItems => items.fold<int>(0, (sum, item) => sum + item.qty);
 }
