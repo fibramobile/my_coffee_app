@@ -22,6 +22,7 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
 
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _catalogLoaded = false;
 
   static const _loadEndpoint =
       'https://smapps.16mb.com/fratheli/app/products/get_products.php';
@@ -38,7 +39,7 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
 
   // ---------------- CARREGAR ----------------
   Future<void> _loadFromRemote() async {
-    setState(() => _isLoading = true);
+    setState(() { _isLoading = true; _catalogLoaded = false; });
 
     try {
       final now = DateTime.now().millisecondsSinceEpoch.toString();
@@ -50,6 +51,10 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
       if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
         final decoded = jsonDecode(res.body);
         final list = decoded['products'];
+        if (decoded['success'] != true || list is! List || decoded['updatedAt'] == null) {
+          throw Exception('Catálogo indisponível');
+        }
+        _catalogLoaded = true;
 
         _products
           ..clear()
@@ -77,6 +82,7 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
   }
 
   Future<void> _saveToServer({bool showSnack = true}) async {
+    if (!_catalogLoaded || _isSaving) return;
     setState(() => _isSaving = true);
 
     try {
@@ -92,7 +98,7 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
       if (!mounted) return;
 
       if (showSnack) {
-        if (res.statusCode == 200) {
+        if (res.statusCode == 200 && jsonDecode(res.body)['success'] == true) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Catálogo salvo no servidor.')),
           );
@@ -193,7 +199,9 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
 
   // ---------------- CRUD ----------------
   Future<void> _addOrEditProduct({CatalogProduct? editing}) async {
+    if (!_catalogLoaded || _isSaving || _isLoading) return;
     final isEditing = editing != null;
+    _uploadedImagePath = null;
 
     final skuController = TextEditingController(text: editing?.sku ?? '');
     final nameController = TextEditingController(text: editing?.name ?? '');
@@ -214,6 +222,20 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
     final tagController = TextEditingController(text: editing?.tag ?? '');
     final metaController = TextEditingController(text: editing?.meta ?? '');
 
+    final variantPrices = <int, TextEditingController>{};
+    final variantSkus = <int, TextEditingController>{};
+    final variantOriginals = <int, TextEditingController>{};
+    final existingOptions = {for (final option in editing?.weightOptions ?? const <WeightOption>[]) option.grams: option};
+    for (final grams in WeightOption.allowed) {
+      final option = existingOptions[grams];
+      variantPrices[grams] = TextEditingController(text: option?.price.toStringAsFixed(2) ?? '');
+      variantSkus[grams] = TextEditingController(text: option?.sku ?? '');
+      variantOriginals[grams] = TextEditingController(text: option?.originalPrice?.toStringAsFixed(2) ?? '');
+    }
+    String? formError;
+    int? getBaseGrams() => WeightOption.parseGrams(nameController.text);
+    double? parsePrice(String text) => double.tryParse(text.trim().replaceAll(',', '.'));
+
     bool tagAlt = editing?.tagAlt ?? false;
     bool inStock = editing?.inStock ?? true;
 
@@ -229,7 +251,7 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
 
     String getPreviewPath() => _uploadedImagePath ?? imgController.text.trim();
 
-    await showDialog(
+    final saved = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) {
         return AlertDialog(
@@ -260,6 +282,7 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: nameController,
+                    onChanged: (_) => (dialogCtx as Element).markNeedsBuild(),
                     decoration:
                     const InputDecoration(labelText: 'Nome (ex: 250g)'),
                   ),
@@ -304,6 +327,38 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
                   ),
                   const SizedBox(height: 16),
 
+                  if (WeightOption.allowed.contains(getBaseGrams())) ...[
+                    const Text('Variações de peso', style: TextStyle(fontWeight: FontWeight.w700)),
+                    const Text('O peso principal usa o preço base acima. Preencha os demais somente se quiser vender essas embalagens.'),
+                    for (final grams in WeightOption.allowed)
+                      if (grams != getBaseGrams()) ...[
+                        const SizedBox(height: 12),
+                        Text(WeightOption.label(grams), style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Row(children: [
+                          Expanded(child: TextField(
+                            controller: variantPrices[grams],
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(labelText: 'Preço de venda', prefixText: 'R\$ '),
+                          )),
+                          const SizedBox(width: 10),
+                          Expanded(child: TextField(
+                            controller: variantOriginals[grams],
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(labelText: 'Preço cheio (opcional)', prefixText: 'R\$ '),
+                          )),
+                        ]),
+                        TextField(
+                          controller: variantSkus[grams],
+                          decoration: InputDecoration(
+                            labelText: 'SKU da embalagem (opcional)',
+                            hintText: '${skuController.text.trim()}-$grams',
+                          ),
+                        ),
+                      ],
+                    const SizedBox(height: 16),
+                  ],
+                  if (formError != null)
+                    Text(formError!, style: const TextStyle(color: Colors.red)),
                   // DESCRIÇÃO
                   TextField(
                     controller: descController,
@@ -474,7 +529,14 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
                 final name = nameController.text.trim();
                 final pricingName = pricingNameController.text.trim();
 
-                if (sku.isEmpty || name.isEmpty || pricingName.isEmpty) return;
+                void reject(String message) {
+                  formError = message;
+                  (dialogCtx as Element).markNeedsBuild();
+                }
+                if (sku.isEmpty || name.isEmpty || pricingName.isEmpty) {
+                  reject('Preencha o SKU, peso/nome e nome na precificação.');
+                  return;
+                }
 
                 final fallbackPrice = double.tryParse(
                   fallbackPriceController.text.replaceAll(',', '.').trim(),
@@ -485,6 +547,42 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
                   originalPriceController.text.replaceAll(',', '.').trim(),
                 );
 
+                if (!fallbackPrice.isFinite || fallbackPrice <= 0 ||
+                    (originalPrice != null && (!originalPrice.isFinite || originalPrice <= 0))) {
+                  reject('Informe preços válidos e positivos.');
+                  return;
+                }
+                if (existingOptions.isNotEmpty && getBaseGrams() != WeightOption.parseGrams(editing?.name)) {
+                  reject('Mantenha o peso principal original enquanto houver variações.');
+                  return;
+                }
+                final weightOptions = <WeightOption>[];
+                final base = getBaseGrams();
+                final usedSkus = <String>{sku};
+                for (final grams in WeightOption.allowed) {
+                  if (!WeightOption.allowed.contains(base) || grams == base) continue;
+                  final rawPrice = variantPrices[grams]!.text.trim();
+                  if (rawPrice.isEmpty) continue;
+                  final price = parsePrice(rawPrice);
+                  final fullText = variantOriginals[grams]!.text.trim();
+                  final full = parsePrice(fullText);
+                  final enteredSku = variantSkus[grams]!.text.trim();
+                  final optionSku = enteredSku.isEmpty ? '$sku-$grams' : enteredSku;
+                  if (price == null || !price.isFinite || price <= 0 ||
+                      (fullText.isNotEmpty && (full == null || !full.isFinite || full <= price)) ||
+                      !usedSkus.add(optionSku)) {
+                    reject('Confira o preço, preço cheio e SKU de ${WeightOption.label(grams)}.');
+                    return;
+                  }
+                  weightOptions.add(WeightOption(grams: grams, price: price, sku: optionSku, originalPrice: full,
+                    imagePath: existingOptions[grams]?.imagePath));
+                }
+                final otherSkus = _products.where((p) => p != editing)
+                    .expand((p) => [p.sku, ...p.weightOptions.map((v) => v.sku)]).toSet();
+                if (usedSkus.any(otherSkus.contains)) {
+                  reject('Este SKU já está no catálogo. Use um SKU exclusivo.');
+                  return;
+                }
                 final List<String> grindOptions = [];
                 if (grindGrao) grindOptions.add('Grão');
                 if (grindMoido) grindOptions.add('Moído');
@@ -510,6 +608,7 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
                     editing.inStock = inStock;
                     editing.grindOptions = grindOptions;
                     editing.defaultGrind = defaultGrind;
+                    editing.weightOptions = weightOptions;
                   } else {
                     _products.add(
                       CatalogProduct(
@@ -526,12 +625,13 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
                         inStock: inStock,
                         grindOptions: grindOptions,
                         defaultGrind: defaultGrind,
+                        weightOptions: weightOptions,
                       ),
                     );
                   }
                 });
 
-                Navigator.pop(dialogCtx);
+                Navigator.pop(dialogCtx, true);
               },
             ),
           ],
@@ -539,10 +639,14 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
       },
     );
 
-    await _saveToServer();
+    for (final controller in [...variantPrices.values, ...variantSkus.values, ...variantOriginals.values]) {
+      controller.dispose();
+    }
+    if (saved == true && mounted) await _saveToServer();
   }
 
   Future<void> _deleteProduct(CatalogProduct p) async {
+    if (!_catalogLoaded || _isSaving || _isLoading) return;
     setState(() => _products.remove(p));
     await _saveToServer(showSnack: false);
   }
@@ -573,12 +677,12 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Recarregar do servidor',
-            onPressed: _loadFromRemote,
+            onPressed: _isSaving ? null : _loadFromRemote,
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _addOrEditProduct(),
+        onPressed: !_catalogLoaded || _isLoading || _isSaving ? null : () => _addOrEditProduct(),
         icon: const Icon(Icons.add),
         label: const Text('Novo produto'),
       ),
@@ -587,6 +691,8 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
         const EdgeInsets.only(top: 16, bottom: 120, left: 16, right: 16),
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
+            : !_catalogLoaded
+            ? const Center(child: Text('Não foi possível carregar o catálogo. Toque em recarregar.'))
             : _products.isEmpty
             ? Center(
           child: Text(
@@ -613,6 +719,8 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
                   children: [
                     Text('SKU: ${p.sku}'),
                     Text('Pricing: ${p.pricingName}'),
+                    for (final option in p.weightOptions)
+                      Text('${WeightOption.label(option.grams)} • R\$ ${option.price.toStringAsFixed(2).replaceAll('.', ',')}'),
                     Text(
                       'Preço base: R\$ ${p.fallbackPrice.toStringAsFixed(2).replaceAll('.', ',')}',
                     ),
