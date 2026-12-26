@@ -240,14 +240,17 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
     bool inStock = editing?.inStock ?? true;
 
     // 🔥 OPÇÕES DE MOAGEM (Grão / Moído)
-    final existingGrinds = editing?.grindOptions ?? const <String>[];
-    bool grindGrao =
-    existingGrinds.isEmpty ? true : existingGrinds.contains('Grão');
-    bool grindMoido =
-    existingGrinds.isEmpty ? true : existingGrinds.contains('Moído');
+    final existingGrinds = editing?.grindOptions ?? const ['Grão', 'Moído'];
+    bool grindGrao = existingGrinds.contains('Grão');
+    bool grindMoido = existingGrinds.contains('Moído');
 
-    String defaultGrindLocal = editing?.defaultGrind ??
-        (grindGrao ? 'Grão' : (grindMoido ? 'Moído' : 'Grão'));
+    String? defaultGrindLocal = editing?.defaultGrind;
+    void normalizeDefaultGrind() {
+      if (defaultGrindLocal == 'Grão' && grindGrao) return;
+      if (defaultGrindLocal == 'Moído' && grindMoido) return;
+      defaultGrindLocal = grindGrao ? 'Grão' : (grindMoido ? 'Moído' : null);
+    }
+    normalizeDefaultGrind();
 
     String getPreviewPath() => _uploadedImagePath ?? imgController.text.trim();
 
@@ -376,6 +379,7 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
                     ),
                   ),
                   const SizedBox(height: 8),
+                  const Text('Desmarque as duas opções para produtos sem moagem (mel, acessórios, etc.).'),
                   CheckboxListTile(
                     title: const Text('Grão (inteiro)'),
                     value: grindGrao,
@@ -383,9 +387,7 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
                     dense: true,
                     onChanged: (v) {
                       grindGrao = v ?? false;
-                      if (!grindGrao && defaultGrindLocal == 'Grão') {
-                        if (grindMoido) defaultGrindLocal = 'Moído';
-                      }
+                      normalizeDefaultGrind();
                       (dialogCtx as Element).markNeedsBuild();
                     },
                   ),
@@ -396,12 +398,12 @@ class _CatalogProductsPageState extends State<CatalogProductsPage> {
                     dense: true,
                     onChanged: (v) {
                       grindMoido = v ?? false;
-                      if (!grindMoido && defaultGrindLocal == 'Moído') {
-                        if (grindGrao) defaultGrindLocal = 'Grão';
-                      }
+                      normalizeDefaultGrind();
                       (dialogCtx as Element).markNeedsBuild();
                     },
                   ),
+                  if (!grindGrao && !grindMoido)
+                    const Text('Sem moagem — o seletor não será exibido na loja.'),
                   if (grindGrao || grindMoido) ...[
                     const SizedBox(height: 4),
                     Text(
