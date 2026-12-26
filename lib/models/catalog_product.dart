@@ -89,7 +89,7 @@ class CatalogProduct {
     required this.tagAlt,
     required this.meta,
     required this.inStock,
-    this.grindOptions = const [],   // 🔥 default vazio
+    this.grindOptions = const ['Grão', 'Moído'],   // 🔥 default vazio
     this.weightOptions = const [],
     this.extraFields = const {},
     this.defaultGrind,             // 🔥 pode ser null
@@ -115,7 +115,7 @@ class CatalogProduct {
       grindOptions: (json['grindOptions'] as List?)
           ?.map((e) => e.toString())
           .toList() ??
-          const [],
+          const ['Grão', 'Moído'],
       defaultGrind: json['defaultGrind'] as String?,
       weightOptions: WeightOption.fromList(json['weightOptions']),
       extraFields: Map<String, dynamic>.from(json),
